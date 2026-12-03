@@ -1,0 +1,19 @@
+# Workspace recency order layer.
+#
+# Inserts one Host row that rewrites the durable workspace order whenever a
+# Session receives a user message, so the sidebar's workspace groups end up
+# sorted by each group's newest activity. The row holds no slot of its own: the
+# shipped sidebar tree already re-renders from the order broadcast.
+#
+# `order` is the floating switch:
+#   updated — the groups follow their newest Session activity (default)
+#   manual  — no automatic floating; the order stays exactly as dragged
+#
+# `pinned` is the pin list. Pinned groups always lead, in both modes; leave it
+# empty here and set it from the sidebar's ⋯ menu or the plugin's settings page.
+- insert:
+    - id: workspace-order
+      name: dsh-workspace-order
+      config:
+        order: updated
+        pinned: []

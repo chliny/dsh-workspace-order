@@ -1,0 +1,8 @@
+packages:
+  - .
+
+# Peer dependencies (@deepseek-ai/cordis, @deepseek-ai/dsh-workspace) are
+# provided by the DSH host at runtime; the plugin imports neither of them, so
+# they are never auto-installed here. This also keeps the lockfile free of
+# host-internal versions, matching how DSH initializes its own profiles.
+autoInstallPeers: false
