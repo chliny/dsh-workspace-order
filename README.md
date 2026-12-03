@@ -23,10 +23,10 @@ DSH 自带的「最近更新」只排工作区内部的会话，分组的先后�
 
 ## 安装
 
-在 DSH 的**插件 → 添加插件**里选择本目录，或在**本目录下**执行：
+在 DSH 的**插件 → 添加插件**里填入仓库地址 `https://github.com/chliny/dsh-workspace-order`，或：
 
 ```sh
-dsh plugin --profile web add .
+dsh plugin --profile web add github:chliny/dsh-workspace-order
 ```
 
 安装后需要重启 DSH。
