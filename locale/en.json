@@ -1,7 +1,6 @@
 {
   "meta": {
-    "title": "Workspace groups by recent activity",
-    "description": "Sorts the sidebar's workspace groups by each group's newest Session activity, so the workspace you are working in rises to where you are looking. DSH only sorts Sessions inside a workspace; the groups themselves always follow the stored order, which is why a busy workspace could sit behind an idle one. Each user message moves its workspace into place. It never rewrites the whole order at startup, so the first minutes after installing can still look inconsistent, and a workspace order you dragged by hand may be overwritten.",
-    "detail": "docs/DETAIL.md"
+    "title": "Workspace order",
+    "description": "Sorts the sidebar's workspace groups by each group's newest Session activity, and supports pinning."
   }
 }

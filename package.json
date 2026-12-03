@@ -2,7 +2,7 @@
   "name": "dsh-workspace-order",
   "version": "0.1.0",
   "private": true,
-  "description": "Reorder the sidebar's workspace groups by each group's newest Session activity, so the workspace you are working in stays on top.",
+  "description": "Sorts the sidebar's workspace groups by each group's newest Session activity, and supports pinning.",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -17,7 +17,6 @@
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
-    "docs",
     "icon.svg",
     "README.md"
   ],

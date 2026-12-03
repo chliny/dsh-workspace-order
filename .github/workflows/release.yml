@@ -85,7 +85,6 @@ jobs:
           asset="dist/${{ steps.pack.outputs.asset }}"
           tar -tzf "$asset" > dist/files.txt
           for required in package.json index.js client.js cordis.patch.yml README.md icon.svg \
-                          docs/DETAIL.md docs/DETAIL.zh.md docs/preview.svg \
                           locale/en.json locale/zh.json; do
             grep -qx "package/$required" dist/files.txt || {
               echo "::error::tarball 缺少 $required"
