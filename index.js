@@ -199,6 +199,11 @@ export function apply(ctx, config) {
   ctx.effect(() => ctx.on('api-session/activity', (sessionId, updatedAt) => {
     const workspaces = currentOrder()
     if (workspaces === undefined) return
+    // A deleted Workspace leaves its rank behind; the live set is already in
+    // hand here, so drop those entries and keep the map bounded by the
+    // workspaces that still exist.
+    const live = new Set(workspaces.map(workspace => workspace.id))
+    for (const id of newest.keys()) if (!live.has(id)) newest.delete(id)
     // Archiving hides a Session from every grouping surface but keeps its
     // `sessionIds` slot, so an archived Session still has an owner Workspace and
     // still reports activity for it — same as `bootstrap`, which ranks by every
