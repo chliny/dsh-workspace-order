@@ -1,0 +1,143 @@
+# 推送 v<version> tag 时：校验版本 → 打包可安装的 bundle → 创建 GitHub Release 并附上包。
+#
+# 包由 `npm pack` 生成：npm 只收录 package.json "files" 列出的内容，产物就是
+# `dsh plugin add <tarball>` 能直接安装的 bundle。本包没有构建脚本（没有 prepare），
+# 装 tarball 与 github: 直装都不需要构建脚本授权；发布 tarball 是为了固定版本、可核对
+# sha256。做法沿用 dsh-permission-auto-default 的 release.yml（tag 校验 + npm pack +
+# gh release create）。
+#
+# 安装（pnpm 按 URL 缓存 tarball，latest 链接装到旧版时改用带 tag 的地址）：
+#   dsh plugin --profile web add \
+#     https://github.com/chliny/dsh-workspace-order/releases/latest/download/dsh-workspace-order.tgz
+name: Release
+
+on:
+  push:
+    tags:
+      # 支持 v1.0.0 与 1.0.0 两种写法，版本号本身下面会再核对。
+      - 'v*'
+      - '[0-9]*'
+
+# gh release create/upload 需要写仓库 contents 的权限。
+permissions:
+  contents: write
+
+# 同一个 tag 的重跑串行执行，避免两个 run 抢同一个 release。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Package and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the tagged commit
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # tag 决定 Release 标题和下载地址，package.json 决定包内版本；
+      # 两者不一致就发出去会得到一个版本对不上的包，直接失败。
+      - name: Check the tag matches package.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          tag="${GITHUB_REF_NAME}"
+          if [[ "${tag#v}" != "$version" ]]; then
+            echo "::error::tag $tag 与 package.json 的 version $version 不一致（约定 tag 为 v<version> 或 <version>）"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Syntax check the plugin entries
+        run: |
+          node --check index.js
+          node --check client.js
+
+      - name: Pack the bundle
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          npm pack --silent --pack-destination dist > /dev/null
+          packed="$(ls -t dist/*.tgz | head -n 1)"
+          # 固定文件名，让 releases/latest/download/<name> 永远指向最新包。
+          asset=dsh-workspace-order.tgz
+          mv "$packed" "dist/$asset"
+          # 校验文件里只写裸文件名，用户下载后可直接 `sha256sum -c`。
+          (cd dist && sha256sum "$asset" > "$asset.sha256")
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      # 打包成功不等于能安装：这里核对包内确实带着 dsh.bundle 声明的配置层、
+      # Host 入口、客户端 bundle 和展示资源，并且没有混进开发目录。
+      - name: Verify the tarball is a complete, clean bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="dist/${{ steps.pack.outputs.asset }}"
+          tar -tzf "$asset" > dist/files.txt
+          for required in package.json index.js client.js cordis.patch.yml README.md icon.svg \
+                          docs/DETAIL.md docs/DETAIL.zh.md docs/preview.svg \
+                          locale/en.json locale/zh.json; do
+            grep -qx "package/$required" dist/files.txt || {
+              echo "::error::tarball 缺少 $required"
+              exit 1
+            }
+          done
+          if grep -qE '^package/(node_modules|\.plan|\.github)/' dist/files.txt; then
+            echo "::error::tarball 混入了开发目录"
+            exit 1
+          fi
+          tar -xzf "$asset" -O package/package.json > dist/packed.json
+          node -e '
+            const p = require("./dist/packed.json");
+            if (!p.dsh?.bundle?.patch) throw new Error("packed package.json 缺少 dsh.bundle.patch，安装后不会激活配置层");
+            if (!p.dsh?.client) throw new Error("packed package.json 缺少 dsh.client，浏览器端不会加载");
+            if (p.version !== process.env.VERSION) throw new Error(`packed version ${p.version} 与 tag version ${process.env.VERSION} 不一致`);
+            console.log(`packed ${p.name}@${p.version}, patch=${p.dsh.bundle.patch}, client=${p.dsh.client.platform}`);
+          '
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset="${{ steps.pack.outputs.asset }}"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${asset}"
+          checksum="$(cut -d' ' -f1 "dist/${asset}.sha256")"
+
+          # 预发布版本（v1.0.0-rc.1）标成 prerelease，避免 GitHub 把它当作 latest。
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+
+          cat > dist/notes.md <<EOF
+          ${TAG}
+
+          从本 Release 安装：
+
+              dsh plugin --profile web add ${url}
+
+          安装后重启 DSH。
+
+          - 版本：${VERSION}
+          - sha256：${checksum}
+          - commit：${GITHUB_SHA}
+          EOF
+
+          gh release create "$TAG" "dist/${asset}" "dist/${asset}.sha256" \
+            --verify-tag \
+            --title "$TAG" \
+            "${prerelease[@]}" \
+            --notes-file dist/notes.md
