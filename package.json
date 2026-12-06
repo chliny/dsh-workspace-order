@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-order",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Sorts the sidebar's workspace groups by each group's newest Session activity, and supports pinning.",
   "type": "module",
