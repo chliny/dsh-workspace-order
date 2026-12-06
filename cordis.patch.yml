@@ -1,9 +1,10 @@
 # Workspace recency order layer.
 #
 # Inserts one Host row that rewrites the durable workspace order whenever a
-# Session receives a user message, so the sidebar's workspace groups end up
-# sorted by each group's newest activity. The row holds no slot of its own: the
-# shipped sidebar tree already re-renders from the order broadcast.
+# Session receives a user message, puts an approval or a question to the user,
+# or finishes a turn, so the sidebar's workspace groups end up sorted by each
+# group's newest activity. The row holds no slot of its own: the shipped
+# sidebar tree already re-renders from the order broadcast.
 #
 # `order` is the floating switch:
 #   updated — the groups follow their newest Session activity (default)

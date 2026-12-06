@@ -8,12 +8,15 @@
  * durable order instead: the shipped sidebar tree re-renders from
  * `domain/changed` → `{type: 'order'}` with no client code involved.
  *
- * Recency is taken from `api-session/activity`, emitted by
- * `dsh-api-session-controller` for user-authored messages only, whose timestamp
- * is the same `updatedAt` the Session list sorts by. Each workspace keeps the
- * newest timestamp it has been seen with; a workspace with no observed activity
- * yet has no rank and simply stays where it is, so the order converges as
- * activity arrives rather than being rewritten wholesale at startup.
+ * Recency is taken from four signals: `api-session/activity` (user-authored
+ * messages, emitted by `dsh-api-session-controller`, whose timestamp is the
+ * same `updatedAt` the Session list sorts by), `approval/request` and
+ * `user-questions/request` (the user must decide something), and
+ * `api-session/status` with `running === false` (the turn ended and the
+ * Session is back to the user). Each workspace keeps the newest timestamp it
+ * has been seen with; a workspace with no observed activity yet has no rank
+ * and simply stays where it is, so the order converges as activity arrives
+ * rather than being rewritten wholesale at startup.
  *
  * @module dsh-workspace-order
  */
@@ -196,7 +199,16 @@ export function apply(ctx, config) {
     }
   }
 
-  ctx.effect(() => ctx.on('api-session/activity', (sessionId, updatedAt) => {
+  /**
+   * Record one activity timestamp for the Workspace that owns a Session.
+   *
+   * Every trigger funnels through here. A user message carries its durable
+   * message time; an approval, a question, or a finished turn carries `now`.
+   * A Session outside every Workspace has no group to move and is ignored.
+   * @param sessionId - the Session whose activity was observed.
+   * @param updatedAt - the moment its Workspace is ranked by.
+   */
+  function observe(sessionId, updatedAt) {
     const workspaces = currentOrder()
     if (workspaces === undefined) return
     // A deleted Workspace leaves its rank behind; the live set is already in
@@ -223,5 +235,65 @@ export function apply(ctx, config) {
     moves = moves.then(() => (pinsChanged ? realign() : place(owner.id))).catch((error) => {
       ctx.logger.warn(`workspace-order: could not reorder "${owner.id}": ${String(error)}`)
     })
+  }
+
+  /**
+   * Whether this Session can put a decision to the user.
+   *
+   * A delegated child cannot: the subagent runtime pins its approval policy to
+   * `never`, so its approvals resolve without the answerer chain, and its
+   * questions are rejected before the waterfall. Its completion must not pull
+   * the owning Workspace up. An unknown Session is treated as ordinary.
+   * @param session - the live Session, when the registry exposes it.
+   * @returns `true` for a Session whose asks reach the user.
+   */
+  function canReachUser(session) {
+    return session?.header.origin !== 'subagent'
+  }
+
+  /** The live Session for one identity, when the `sessions` service is present. */
+  function sessionOf(sessionId) {
+    return ctx.get('sessions')?.get(sessionId)
+  }
+
+  ctx.effect(() => ctx.on('api-session/activity', (sessionId, updatedAt) => {
+    observe(sessionId, updatedAt)
   }), 'workspace-order.sessionActivity()')
+
+  // An approval is put to the answerer chain from inside the running turn. The
+  // listener must PREPEND: the Remote forwarder claims the waterfall and waits
+  // for the browser, so a listener registered after it would never run. The
+  // `never` policy returns before dispatching, which is also what keeps
+  // delegated children's automatic rejections out of this path.
+  ctx.effect(() => ctx.on('approval/request', (request, next) => {
+    try {
+      const session = request.agent.session
+      if (canReachUser(session)) observe(session.id, Date.now())
+    } catch (error) {
+      // The ranking must never fail a decision that is waiting for the user.
+      ctx.logger.warn(`workspace-order: could not rank an approval: ${String(error)}`)
+    }
+    return next()
+  }, { prepend: true }), 'workspace-order.approvalRequest()')
+
+  // A question is the same seam: the same prepend and the same containment.
+  // `agent` is absent when a non-Agent caller asks, and such a request has no
+  // Workspace to rank.
+  ctx.effect(() => ctx.on('user-questions/request', (request, next) => {
+    try {
+      const session = request.agent?.session
+      if (session !== undefined && canReachUser(session)) observe(session.id, Date.now())
+    } catch (error) {
+      ctx.logger.warn(`workspace-order: could not rank a question: ${String(error)}`)
+    }
+    return next()
+  }, { prepend: true }), 'workspace-order.userQuestion()')
+
+  // The turn ended and the Agent is idle: `api-session/status` is the same
+  // running flag the sidebar's completed/idle status reads.
+  ctx.effect(() => ctx.on('api-session/status', (sessionId, running) => {
+    if (running) return
+    if (!canReachUser(sessionOf(sessionId))) return
+    observe(sessionId, Date.now())
+  }), 'workspace-order.sessionIdle()')
 }
